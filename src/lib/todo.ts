@@ -6,14 +6,18 @@ import { fmtDayMonth, fmtDuration, fmtShort, toKey } from './date'
 export const KIND_LABEL: Record<TodoKind, string> = { todo: 'To-Do', appointment: 'Termin', event: 'Event' }
 export const KIND_MARK: Record<TodoKind, string> = { todo: '', appointment: '◆ ', event: '▰ ' }
 
+/** Day a completed to-do counts for (older entries: the day it was ticked off). */
+export const doneDay = (t: Todo) => (t.done ? t.doneDate ?? (t.doneAt ? toKey(new Date(t.doneAt)) : undefined) : undefined)
+
 export const lastDay = (t: Todo) => (t.kind === 'event' && t.endDate && t.date && t.endDate > t.date ? t.endDate : t.date)
 
 /**
  * Whether a to-do shows up in the calendar on `day`. A completed plain to-do sits on the day it was
- * actually done; appointments and events stay on their dates (multi-day events on every day of their span).
+ * marked done for; appointments and events stay on their dates (multi-day events on every day of their span).
  */
 export function coversDay(t: Todo, day: string) {
-  if (t.kind === 'todo' && t.done && t.doneAt) return toKey(new Date(t.doneAt)) === day
+  const done = doneDay(t)
+  if (t.kind === 'todo' && done) return done === day
   return !!t.date && t.date <= day && lastDay(t)! >= day
 }
 
@@ -59,7 +63,7 @@ export function todoWhen(t: Todo) {
 /** Time label inside a day column for `day`. */
 export function timeOnDay(t: Todo, day: string) {
   // A to-do completed on another day than planned: its planned time says nothing about that day.
-  if (t.kind === 'todo' && t.done && t.doneAt && toKey(new Date(t.doneAt)) !== t.date) return undefined
+  if (t.kind === 'todo' && doneDay(t) && doneDay(t) !== t.date) return undefined
   const end = lastDay(t)
   if (end && end !== t.date) {
     if (day === t.date) return t.time ? `ab ${t.time}` : undefined

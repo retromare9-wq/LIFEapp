@@ -1,8 +1,8 @@
 import { zipSync, strToU8 } from 'fflate'
 import { getISOWeek, getISOWeekYear } from 'date-fns'
 import { ALL_TABLES, db, normalizeActivity, normalizeHabit, normalizeTodo, type Activity, type Attachment, type Habit, type OwnerType, type Todo } from '../db'
-import { fmtDateTime, fmtDuration, fmtShort, fromKey, toKey, todayKey } from './date'
-import { KIND_LABEL, todoWhen } from './todo'
+import { fmtDateTime, fmtDuration, fmtShort, fromKey, todayKey } from './date'
+import { KIND_LABEL, doneDay, todoWhen } from './todo'
 import { computeRelapses } from './relapse'
 import { currentStreak } from './stats'
 
@@ -39,11 +39,11 @@ const extOf = (blob: Blob, kind: Attachment['kind']) => {
 export async function exportTextZip() {
   const files: Record<string, Uint8Array> = {}
   const today = todayKey()
-  const [todos, activities, habits, habitLogs, substances, absLogs, notes, moods, dreams, projects, groups, attachments] =
+  const [todos, activities, habits, habitLogs, substances, absLogs, notes, moods, projects, groups, attachments] =
     await Promise.all([
       db.todos.toArray(), db.activities.toArray(), db.habits.orderBy('order').toArray(), db.habitLogs.toArray(),
       db.substances.orderBy('order').toArray(), db.abstinenceLogs.toArray(), db.notes.toArray(), db.moods.toArray(),
-      db.dreams.toArray(), db.projects.toArray(), db.projectGroups.toArray(), db.attachments.toArray(),
+      db.projects.toArray(), db.projectGroups.toArray(), db.attachments.toArray(),
     ])
   const projectName = (id?: number) => (id == null ? '' : projects.find((p) => p.id === id)?.name ?? '')
 
@@ -65,7 +65,7 @@ export async function exportTextZip() {
     'TO-DOS – OFFEN', '', ...todos.filter((t) => !t.done).map(todoLine), '',
     'TO-DOS – ERLEDIGT', '',
     ...todos.filter((t) => t.done).sort((a, b) => (a.doneAt ?? '').localeCompare(b.doneAt ?? ''))
-      .map((t) => `${t.doneAt ? fmtShort(toKey(new Date(t.doneAt))) : ''}  ${todoLine(t)}`),
+      .map((t) => `${doneDay(t) ? fmtShort(doneDay(t)!) : ''}  ${todoLine(t)}`),
   ].join('\n'))
 
   files['aktivitaeten.txt'] = strToU8('AKTIVITÄTEN\n' + byWeek(activities, (a) =>
@@ -87,10 +87,7 @@ export async function exportTextZip() {
   files['ideen.txt'] = strToU8('IDEEN\n' + byWeek(notes.filter((n) => n.kind === 'idea'), noteText))
 
   files['gefuehlsbuch.txt'] = strToU8('GEFÜHLSBUCH\n' + byWeek(moods, (m) =>
-    `--- ${fmtDateTime(m.date, m.time)} | Stimmung: ${MOOD_NAMES[m.mood]}\n${m.text}\n${media('mood', m.id!)}`))
-
-  files['traumbuch.txt'] = strToU8('TRAUMBUCH\n' + byWeek(dreams, (d) =>
-    `--- ${fmtDateTime(d.date, d.time)}${d.tags.length ? ` | ${d.tags.map((t) => `#${t}`).join(' ')}` : ''}\n${d.text}\n${media('dream', d.id!)}`))
+    `--- ${fmtDateTime(m.date, m.time)} | Stimmung: ${MOOD_NAMES[m.mood]}${m.trend === 'up' ? ' (Tendenz +)' : m.trend === 'down' ? ' (Tendenz −)' : ''}\n${m.text}\n${media('mood', m.id!)}`))
 
   files['projekte.txt'] = strToU8('PROJEKTE\n\n' + projects.map((p) => {
     const pt = todos.filter((t) => t.projectId === p.id)

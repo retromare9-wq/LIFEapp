@@ -3,7 +3,7 @@
 Persönliche App zur Lebensführung – optimiert fürs Handy, dunkles Design.
 
 **Bereiche:** Kalender (Monat + Tagesblatt) · To-Dos · Aktivitäten · Habits · Abstinenz (mit Monats-Bildmosaik) ·
-Ideen & Notizen (mit Foto/Audio) · Projekte · Gefühlsbuch · Traumbuch · Einstellungen mit Export & Sicherung.
+Ideen & Notizen (mit Foto/Audio) · Projekte · Gefühlsbuch · Leseliste · Einstellungen mit Export & Sicherung.
 Das Finanzbuch, das Belohnungssystem (km/Credits) und eine Statistikseite folgen später.
 
 ## Technik
@@ -32,7 +32,7 @@ Der Workflow `.github/workflows/deploy.yml` baut die App bei jedem Push auf `mai
 
 ## Bedienung in Kürze
 
-- **Startseite:** Text eingeben und einem Bereich zuordnen (To-Do, Aktivität, Notiz, Idee, Traum, Gefühl).
+- **Startseite:** Text eingeben und einem Bereich zuordnen (To-Do, Aktivität, Notiz, Idee, Gefühl, Lesen).
   Ohne Text führen die Knöpfe direkt in den Bereich.
 - **Tagesspalten** (Heute/Morgen/Übermorgen): Eintrag antippen = erledigt/unerledigt. Nach rechts wischen = zurückblättern.
 - **Datumsbanner** öffnet den Monatskalender, ein Tag öffnet das Tagesblatt (Inhalt in den Einstellungen wählbar).

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, setTodoDone, type Todo } from '../db'
 import { fmtDayMonth, fmtDuration, fmtShort, fmtWeekdayShort, shiftKey, toKey, todayKey } from '../lib/date'
-import { KIND_MARK, doneMark, budgetSummary, coversDay, doneStyle, lastDay, timeOnDay, todoColor, todoWhen } from '../lib/todo'
+import { KIND_MARK, doneDay, doneMark, budgetSummary, coversDay, doneStyle, lastDay, timeOnDay, todoColor, todoWhen } from '../lib/todo'
 import { Checkbox, DeleteHint, TopBar, confirmDelete, useProjectNames } from '../components/ui'
 import { TodoForm, useTodoCompletion } from '../forms/TodoForm'
 
@@ -41,8 +41,11 @@ export function TodoItem({ t, deleteMode, onEdit, onToggle, projectName, showDon
     }
   }
   const doneAt = t.doneAt ? new Date(t.doneAt) : undefined
-  const when = showDoneAt && doneAt
-    ? `erledigt ${fmtShort(toKey(doneAt))}, ${format(doneAt, 'HH:mm')}${t.date && t.date !== toKey(doneAt) ? ` · geplant ${fmtShort(t.date)}` : ''}`
+  const day = doneDay(t)
+  // The tick-off time only means something when it happened on the day the to-do counts for.
+  const clock = doneAt && day === toKey(doneAt) ? `, ${format(doneAt, 'HH:mm')}` : ''
+  const when = showDoneAt && day
+    ? `erledigt ${fmtShort(day)}${clock}${t.date && t.date !== day ? ` · geplant ${fmtShort(t.date)}` : ''}`
     : todoWhen(t)
   return (
     <div className={`item ${deleteMode ? 'deletable' : ''}`} onClick={click} role="button" style={{ alignItems: 'flex-start' }}>
@@ -185,7 +188,7 @@ export function TodoList() {
 export function TodosDone() {
   const today = todayKey()
   const all = useLiveQuery(() => db.todos.filter((t) => t.done).toArray()) ?? []
-  const sorted = [...all].sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
+  const sorted = [...all].sort((a, b) => `${doneDay(b)}${b.doneAt}`.localeCompare(`${doneDay(a)}${a.doneAt}`))
   let lastHeader = ''
   return (
     <div className="page">
@@ -193,7 +196,7 @@ export function TodosDone() {
       {!sorted.length && <div className="empty">Noch nichts erledigt.</div>}
       <div className="list">
         {sorted.map((t) => {
-          const day = t.doneAt ? fmtShort(toKey(new Date(t.doneAt))) : '—'
+          const day = doneDay(t) ? fmtShort(doneDay(t)!) : '—'
           const header = day !== lastHeader ? day : null
           lastHeader = day
           return (

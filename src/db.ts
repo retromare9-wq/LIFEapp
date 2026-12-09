@@ -34,6 +34,8 @@ export interface Todo {
   noReward?: boolean
   done: boolean
   doneAt?: string
+  /** calendar day the to-do counts as done (planned day, today or a chosen day) */
+  doneDate?: string
   activityId?: number
   createdAt: string
   /** @deprecated replaced by kind (v1 data) */
@@ -131,10 +133,14 @@ export interface Attachment {
 /** 1 = sehr schlecht … 5 = super */
 export type MoodLevel = 1 | 2 | 3 | 4 | 5
 
+export type MoodTrend = 'up' | 'flat' | 'down'
+
 export interface Mood {
   id?: number
   text: string
   mood: MoodLevel
+  /** tendency within the mood category: up = better, down = worse */
+  trend?: MoodTrend
   date: string
   time?: string
   createdAt: string
@@ -301,8 +307,8 @@ export async function deleteAttachments(ownerType: OwnerType, ownerId: number) {
   await db.attachments.where('[ownerType+ownerId]').equals([ownerType, ownerId]).delete()
 }
 
-/** Marks a to-do done/undone and keeps the linked activity in sync. */
-export async function setTodoDone(todo: Todo, done: boolean, today: string, durationMinutes?: number) {
+/** Marks a to-do done on `doneDate` (or undone) and keeps the linked activity in sync. */
+export async function setTodoDone(todo: Todo, done: boolean, doneDate: string, durationMinutes?: number) {
   if (todo.id == null) return
   await db.transaction('rw', db.todos, db.activities, async () => {
     if (done) {
@@ -310,8 +316,7 @@ export async function setTodoDone(todo: Todo, done: boolean, today: string, dura
       if (todo.logAsActivity && activityId == null) {
         activityId = await db.activities.add({
           title: todo.title,
-          // The activity happened when the to-do was actually completed, not when it was planned.
-          date: today,
+          date: doneDate,
           timeFrom: todo.time,
           timeTo: todo.timeTo,
           durationMinutes,
@@ -320,10 +325,10 @@ export async function setTodoDone(todo: Todo, done: boolean, today: string, dura
           createdAt: nowIso(),
         })
       }
-      await db.todos.update(todo.id!, { done: true, doneAt: nowIso(), activityId })
+      await db.todos.update(todo.id!, { done: true, doneAt: nowIso(), doneDate, activityId })
     } else {
       if (todo.activityId != null) await db.activities.delete(todo.activityId)
-      await db.todos.update(todo.id!, { done: false, doneAt: undefined, activityId: undefined })
+      await db.todos.update(todo.id!, { done: false, doneAt: undefined, doneDate: undefined, activityId: undefined })
     }
   })
 }

@@ -10,17 +10,16 @@ import { useSwipe } from '../components/ui'
 import { IconSettings } from '../components/Icons'
 import { TodoForm } from '../forms/TodoForm'
 import { ActivityForm } from '../forms/ActivityForm'
-import { DreamForm, MoodForm, NoteForm } from '../forms/JournalForms'
+import { MoodForm, NoteForm } from '../forms/JournalForms'
 import { BookForm } from './Books'
 
-type QuickType = 'todo' | 'activity' | 'note' | 'idea' | 'dream' | 'mood' | 'book'
+type QuickType = 'todo' | 'activity' | 'note' | 'idea' | 'mood' | 'book'
 
 const QUICK: { type: QuickType; label: string; path: string }[] = [
   { type: 'todo', label: 'To-Do', path: '/todos' },
   { type: 'activity', label: 'Aktivität', path: '/aktivitaeten' },
   { type: 'note', label: 'Notiz', path: '/notizen' },
   { type: 'idea', label: 'Idee', path: '/notizen' },
-  { type: 'dream', label: 'Traum', path: '/traeume' },
   { type: 'mood', label: 'Gefühl', path: '/gefuehle' },
   { type: 'book', label: 'Lesen', path: '/lesen' },
 ]
@@ -139,7 +138,6 @@ export default function Home() {
       {form === 'todo' && <TodoForm initial={{ title: text.trim() }} onClose={closeForm} />}
       {form === 'activity' && <ActivityForm initial={{ title: text.trim() }} onClose={closeForm} />}
       {(form === 'note' || form === 'idea') && <NoteForm initial={{ text: text.trim(), kind: form }} onClose={closeForm} />}
-      {form === 'dream' && <DreamForm initial={{ text: text.trim() }} onClose={closeForm} />}
       {form === 'mood' && <MoodForm initial={{ text: text.trim() }} onClose={closeForm} />}
       {form === 'book' && <BookForm initial={{ title: text.trim() }} onClose={closeForm} />}
     </div>

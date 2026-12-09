@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type Dream, type Mood, type MoodLevel, type Note } from '../db'
+import { db, type Mood, type MoodLevel, type Note } from '../db'
 import { WEEKDAYS, addMonths, fmtDateTime, monthGrid, todayKey } from '../lib/date'
 import { DeleteHint, SearchInput, TopBar, confirmDelete, useProjectNames, useSwipe } from '../components/ui'
 import { AttachmentBadge, AttachmentList } from '../components/Attachments'
-import { DreamForm, MOODS, MoodForm, NoteForm, moodLabel } from '../forms/JournalForms'
+import { MOODS, MoodDot, MoodForm, NoteForm, moodText } from '../forms/JournalForms'
 import { MonthNav } from './Calendar'
 
 const matches = (text: string, q: string) => !q.trim() || text.toLowerCase().includes(q.trim().toLowerCase())
@@ -146,7 +146,7 @@ export function MoodsPage() {
           <Entry key={m.id} text={m.text} deleteMode={deleteMode} color={`var(--mood-${m.mood})`}
             onClick={() => (deleteMode ? remove(m) : setEditing(m))}
             meta={<>
-              <strong style={{ color: `var(--mood-${m.mood})` }}>{moodLabel(m.mood)}</strong>
+              <strong style={{ color: `var(--mood-${m.mood})` }}>{moodText(m)}</strong>
               {' · '}<span className="num">{fmtDateTime(m.date, m.time)}</span>
               {' '}<AttachmentBadge ownerType="mood" ownerId={m.id!} />
             </>}>
@@ -184,7 +184,7 @@ export function MoodMonth() {
               <button key={d} className={`cal-cell ${d === today ? 'today' : ''}`} style={{ minHeight: 54 }} onClick={() => navigate(`/tag/${d}`)}>
                 <span className="d num">{Number(d.slice(8))}</span>
                 <span style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                  {dayMoods.map((m) => <span key={m.id} className="dot" style={{ background: `var(--mood-${m.mood})` }} title={moodLabel(m.mood)} />)}
+                  {dayMoods.map((m) => <MoodDot key={m.id} m={m} size={13} />)}
                 </span>
               </button>
             )
@@ -200,49 +200,6 @@ export function MoodMonth() {
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-export function DreamsPage() {
-  const [editing, setEditing] = useState<Dream | 'new'>()
-  const [deleteMode, setDeleteMode] = useState(false)
-  const [q, setQ] = useState('')
-  const [tagFilter, setTagFilter] = useState<string[]>([])
-  const dreams = useLiveQuery(() => db.dreams.toArray()) ?? []
-  const tags = useLiveQuery(async () => (await db.tags.where('scope').equals('dream').toArray()).map((t) => t.name).sort()) ?? []
-  const shown = dreams
-    .filter((d) => tagFilter.every((t) => d.tags.includes(t)))
-    .filter((d) => matches(d.text, q))
-    .sort(newestFirst)
-
-  const remove = async (d: Dream) => {
-    if (!confirmDelete('Traum')) return
-    await db.dreams.delete(d.id!)
-    await db.attachments.where('[ownerType+ownerId]').equals(['dream', d.id!]).delete()
-  }
-
-  return (
-    <div className="page">
-      <TopBar title="Traumbuch" onAdd={() => setEditing('new')} deleteMode={deleteMode} onToggleDelete={() => setDeleteMode(!deleteMode)} />
-      <DeleteHint active={deleteMode} />
-      <div className="searchbar"><SearchInput value={q} onChange={setQ} /></div>
-      <TagFilter tags={tags} value={tagFilter} onChange={setTagFilter} />
-      <div className="list">
-        {shown.map((d) => (
-          <Entry key={d.id} text={d.text} deleteMode={deleteMode} color="var(--violet)"
-            onClick={() => (deleteMode ? remove(d) : setEditing(d))}
-            meta={<>
-              <span className="num">{fmtDateTime(d.date, d.time)}</span>
-              {d.tags.length > 0 && ` · ${d.tags.map((t) => `#${t}`).join(' ')}`}
-              {' '}<AttachmentBadge ownerType="dream" ownerId={d.id!} />
-            </>}>
-            <AttachmentList ownerType="dream" ownerId={d.id!} />
-          </Entry>
-        ))}
-      </div>
-      {!shown.length && <div className="empty">{dreams.length ? 'Keine Treffer.' : 'Noch keine Träume. Mit + anlegen.'}</div>}
-      {editing && <DreamForm dream={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </div>
   )
 }

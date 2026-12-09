@@ -8,8 +8,8 @@ import { useDaySheetConfig } from '../lib/settings'
 import { KIND_MARK, doneMark, coversDay, doneStyle, timeOnDay, todoColor } from '../lib/todo'
 import { Sheet, TopBar, useSwipe } from '../components/ui'
 import { IconCalendar, IconChevronLeft, IconChevronRight, IconPlus, SubstanceGlyph } from '../components/Icons'
-import { moodLabel } from '../forms/JournalForms'
-import { TodoForm } from '../forms/TodoForm'
+import { MoodDot } from '../forms/JournalForms'
+import { TodoForm, useTodoCompletion } from '../forms/TodoForm'
 import { ActivityForm } from '../forms/ActivityForm'
 import { ActivityItem } from './Activities'
 import { TodoItem } from './Todos'
@@ -107,12 +107,13 @@ export function DaySheet() {
   const cfg = useDaySheetConfig()
   const [adding, setAdding] = useState<'choose' | 'todo' | 'activity'>()
   const [editTodo, setEditTodo] = useState<Todo>()
+  const completion = useTodoCompletion()
   const [editActivity, setEditActivity] = useState<Activity>()
   const go = (days: number) => navigate(`/tag/${shiftKey(date, days)}`, { replace: true })
   const swipe = useSwipe(() => go(-1), () => go(1))
 
   const data = useLiveQuery(async () => {
-    const [todos, activities, habitLogs, habits, substances, absLogs, moods, dreams, notes, reading] = await Promise.all([
+    const [todos, activities, habitLogs, habits, substances, absLogs, moods, notes, reading] = await Promise.all([
       todosInRange(date, date),
       db.activities.where('date').equals(date).toArray(),
       db.habitLogs.where('date').equals(date).toArray(),
@@ -120,7 +121,6 @@ export function DaySheet() {
       db.substances.orderBy('order').toArray(),
       db.abstinenceLogs.where('date').equals(date).toArray(),
       db.moods.where('date').equals(date).toArray(),
-      db.dreams.where('date').equals(date).count(),
       db.notes.where('date').equals(date).toArray(),
       db.readingLogs.where('date').equals(date).toArray(),
     ])
@@ -133,7 +133,7 @@ export function DaySheet() {
       substances: activeSubstances(substances, date),
       absLogs: new Set(absLogs.map((l) => l.substanceId)),
       moods: moods.sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '')),
-      dreams, notes,
+      notes,
       pages: reading.reduce((s, l) => s + (l.pages || 0), 0),
     }
   }, [date])
@@ -158,13 +158,13 @@ export function DaySheet() {
       {cfg.appointments && (
         <>
           <div className="section-title">Termine & Events</div>
-          {data.appts.length ? <div className="list">{data.appts.map((t) => <TodoItem key={t.id} t={t} onEdit={() => setEditTodo(t)} />)}</div> : <div className="small muted">Keine Termine</div>}
+          {data.appts.length ? <div className="list">{data.appts.map((t) => <TodoItem key={t.id} t={t} onEdit={() => setEditTodo(t)} onToggle={completion.toggle} />)}</div> : <div className="small muted">Keine Termine</div>}
         </>
       )}
       {cfg.todos && (
         <>
           <div className="section-title">To-Dos</div>
-          {data.todos.length ? <div className="list">{data.todos.map((t) => <TodoItem key={t.id} t={t} onEdit={() => setEditTodo(t)} />)}</div> : <div className="small muted">Keine To-Dos</div>}
+          {data.todos.length ? <div className="list">{data.todos.map((t) => <TodoItem key={t.id} t={t} onEdit={() => setEditTodo(t)} onToggle={completion.toggle} />)}</div> : <div className="small muted">Keine To-Dos</div>}
         </>
       )}
 
@@ -180,11 +180,10 @@ export function DaySheet() {
           <Line label="Gefühlsbuch" ok={data.moods.length > 0} value={data.moods.length ? (
             <span className="row" style={{ gap: 6 }}>
               ja
-              {data.moods.map((m) => <span key={m.id} className="dot" style={{ width: 14, height: 14, background: `var(--mood-${m.mood})` }} title={moodLabel(m.mood)} />)}
+              {data.moods.map((m) => <MoodDot key={m.id} m={m} size={16} />)}
             </span>
           ) : 'nein'} />
         )}
-        {cfg.dream && <Line label="Traumbuch" value={data.dreams ? 'ja' : 'nein'} ok={data.dreams > 0} />}
         {cfg.reading && <Line label="Gelesene Seiten" value={<span className="num">{data.pages}</span>} />}
         {cfg.money && <Line label="Geld ausgegeben" value={<span className="muted">Finanzbuch folgt</span>} />}
       </div>
@@ -205,7 +204,7 @@ export function DaySheet() {
           </div>
         </>
       )}
-      <p className="tiny muted" style={{ marginTop: 16 }}>Erledigen geht in der To-Do-Liste. Angezeigte Infos lassen sich in den Einstellungen anpassen.</p>
+      <p className="tiny muted" style={{ marginTop: 16 }}>Angezeigte Infos lassen sich in den Einstellungen anpassen.</p>
 
       {adding === 'choose' && (
         <Sheet title={`Für ${fmtLong(date)} hinzufügen`} onClose={() => setAdding(undefined)}>
@@ -218,6 +217,7 @@ export function DaySheet() {
       {adding === 'todo' && <TodoForm initial={{ date }} onClose={() => setAdding(undefined)} />}
       {adding === 'activity' && <ActivityForm initial={{ date }} onClose={() => setAdding(undefined)} />}
       {editTodo && <TodoForm todo={editTodo} onClose={() => setEditTodo(undefined)} />}
+      {completion.sheet}
       {editActivity && <ActivityForm activity={editActivity} onClose={() => setEditActivity(undefined)} />}
     </div>
   )

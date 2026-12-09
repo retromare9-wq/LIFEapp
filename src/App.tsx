@@ -5,7 +5,7 @@ import { TodoList, TodosDone } from './pages/Todos'
 import Activities from './pages/Activities'
 import { HabitDetail, HabitList } from './pages/Habits'
 import { AbstinencePage, RelapsesPage, SubstanceYear } from './pages/Abstinence'
-import { DreamsPage, MoodMonth, MoodsPage, NotesPage } from './pages/Journals'
+import { MoodMonth, MoodsPage, NotesPage } from './pages/Journals'
 import { ProjectArchive, ProjectDetail, ProjectList } from './pages/Projects'
 import Settings from './pages/Settings'
 import Points from './pages/Points'
@@ -39,7 +39,6 @@ export default function App() {
         <Route path="/notizen" element={<NotesPage />} />
         <Route path="/gefuehle" element={<MoodsPage />} />
         <Route path="/gefuehle/monat" element={<MoodMonth />} />
-        <Route path="/traeume" element={<DreamsPage />} />
         <Route path="/projekte" element={<ProjectList />} />
         <Route path="/projekte/alle" element={<ProjectArchive />} />
         <Route path="/projekte/:id" element={<ProjectDetail />} />

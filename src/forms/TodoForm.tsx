@@ -4,7 +4,7 @@ import { db, nowIso, setTodoDone, type ChecklistItem, type Relevance, type Todo,
 import { ColorPicker, DurationInput, ProjectSelect, RewardToggle, Sheet, confirmDelete } from '../components/ui'
 import { IconX } from '../components/Icons'
 import { KIND_LABEL } from '../lib/todo'
-import { todayKey } from '../lib/date'
+import { fmtShort, fmtWeekdayShort, todayKey } from '../lib/date'
 import { isReadingTitle } from '../lib/reading'
 import { useNavigate } from 'react-router-dom'
 
@@ -164,42 +164,62 @@ export function TodoForm({ todo, initial, onClose }: { todo?: Todo; initial?: Pa
 }
 
 /**
- * Completing a to-do that gets logged as activity first asks (optionally) how long it took.
+ * Ticking off a to-do. A dated to-do asks on which day it counts as done (planned day by default,
+ * today, or any day); one that is logged as activity also asks (optionally) how long it took.
  * Returns the toggle function plus the sheet element to render.
  */
 export function useTodoCompletion() {
   const [pending, setPending] = useState<Todo>()
   const [duration, setDuration] = useState<number>()
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState<string>()
   const today = todayKey()
   const navigate = useNavigate()
-  const afterDone = (todo: Todo) => {
-    if (isReadingTitle(todo.title)) navigate(`/lesen/eintragen?date=${today}`)
+
+  const complete = async (todo: Todo, day: string, minutes?: number) => {
+    setPending(undefined)
+    await setTodoDone(todo, true, day, minutes)
+    if (isReadingTitle(todo.title)) navigate(`/lesen/eintragen?date=${day}`)
   }
 
   const toggle = (todo: Todo) => {
-    if (!todo.done && todo.logAsActivity) {
-      setDuration(todo.budgetMinutes)
-      setPending(todo)
-    } else {
-      setTodoDone(todo, !todo.done, today)
-      if (!todo.done) afterDone(todo)
+    if (todo.done) {
+      setTodoDone(todo, false, today)
+      return
     }
-  }
-  const finish = async (withDuration: boolean) => {
-    const todo = pending
-    setPending(undefined)
-    if (!todo) return
-    await setTodoDone(todo, true, today, withDuration ? duration : undefined)
-    afterDone(todo)
+    // Appointments and events stay on their own date; nothing to ask.
+    if (todo.kind !== 'todo') return complete(todo, todo.date ?? today)
+    const askDate = !!todo.date && todo.date !== today
+    if (!askDate && !todo.logAsActivity) return complete(todo, today)
+    setDuration(todo.budgetMinutes)
+    setPicking(false)
+    setPicked(todo.date ?? today)
+    setPending(todo)
   }
 
+  const planned = pending?.date ?? today
+  const minutes = () => (pending?.logAsActivity ? duration : undefined)
   const sheet = pending ? (
-    <Sheet title="Erledigt – wie lange hat es gedauert?" onClose={() => setPending(undefined)}>
-      <p className="small muted" style={{ marginTop: 0 }}>„{pending.title}“ wird in die Aktivitätenliste aufgenommen. Die Dauer ist optional.</p>
-      <DurationInput label="Dauer" value={duration} onChange={setDuration} />
-      <div className="sheet-actions">
-        <button className="btn ghost" onClick={() => finish(false)}>Ohne Dauer</button>
-        <button className="btn primary" onClick={() => finish(true)}>Speichern</button>
+    <Sheet title="Erledigt – an welchem Tag?" onClose={() => setPending(undefined)}>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        „{pending.title}“{pending.logAsActivity ? ' wird an diesem Tag in die Aktivitätenliste aufgenommen.' : ' wird im Kalender an diesem Tag abgelegt.'}
+      </p>
+      {pending.logAsActivity && <DurationInput label="Dauer (optional)" value={duration} onChange={setDuration} />}
+      <div className="stack" style={{ marginTop: 14 }}>
+        <button className="btn primary" onClick={() => complete(pending, planned, minutes())}>
+          OK · {planned === today ? 'heute' : `geplant: ${fmtWeekdayShort(planned)} ${fmtShort(planned)}`}
+        </button>
+        <div className="row">
+          {planned !== today && <button className="btn grow" onClick={() => complete(pending, today, minutes())}>Heute</button>}
+          <button className={`btn grow ${picking ? 'ghost' : ''}`} onClick={() => setPicking(!picking)}>Anderes Datum …</button>
+        </div>
+        {picking && (
+          <div className="row">
+            <input type="date" value={picked ?? ''} onChange={(e) => setPicked(e.target.value || undefined)} />
+            <button className="btn" disabled={!picked} onClick={() => picked && complete(pending, picked, minutes())}>Übernehmen</button>
+          </div>
+        )}
+        <button className="btn ghost" onClick={() => setPending(undefined)}>Abbrechen</button>
       </div>
     </Sheet>
   ) : null
