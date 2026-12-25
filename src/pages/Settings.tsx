@@ -221,7 +221,7 @@ export default function Settings() {
         {persisted && <span className="tiny muted">✓ Speicher ist als dauerhaft markiert.</span>}
       </div>
 
-      <p className="tiny muted" style={{ marginTop: 24, textAlign: 'center' }}>LIFEapp · Version 0.1</p>
+      <p className="tiny muted" style={{ marginTop: 24, textAlign: 'center' }}>LIFEapp · Stand {new Date(__BUILD_TIME__).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</p>
 
       {substanceSheet && <SubstanceSheet substance={substanceSheet === 'new' ? undefined : substanceSheet} onClose={() => setSubstanceSheet(undefined)} />}
       {imageSheet && <ImageSheet img={imageSheet} onClose={() => setImageSheet(undefined)} />}

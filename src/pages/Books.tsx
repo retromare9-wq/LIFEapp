@@ -208,7 +208,8 @@ function StoryRow({ s, onLog, onEdit }: { s: StorySummary; onLog?: () => void; o
   return (
     <div className="story-row">
       <div className="row" style={{ gap: 8 }}>
-        <div className="grow" style={{ minWidth: 0 }}>
+        <div className="grow" style={{ minWidth: 0 }} role={onEdit ? 'button' : undefined}
+          onClick={onEdit ? (e) => { e.stopPropagation(); onEdit() } : undefined}>
           <div className="small" style={{ fontWeight: 500 }}>{s.title}{s.done ? ' ✓' : ''}</div>
           <div className="tiny muted num">
             {s.start != null ? `S. ${s.start}–${s.end ?? '?'}` : 'ohne Seitenangaben'}
@@ -447,8 +448,14 @@ function StoryEditSheet({ book, story, onClose }: { book: Book; story: StorySumm
 function StoryList({ book, onLogStory }: { book: Book; onLogStory?: (story: string) => void }) {
   const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(book.id!).toArray(), [book.id]) ?? []
   const stories = storiesOf(logs)
+  const [editStory, setEditStory] = useState<StorySummary>()
   if (!stories.length) return <div className="tiny muted">Noch keine Erzählung eingetragen.</div>
-  return <div className="stack" style={{ gap: 8 }}>{stories.map((x) => <StoryRow key={x.title} s={x} onLog={onLogStory && (() => onLogStory(x.title))} />)}</div>
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {stories.map((x) => <StoryRow key={x.title} s={x} onEdit={() => setEditStory(x)} onLog={onLogStory && (() => onLogStory(x.title))} />)}
+      {editStory && <StoryEditSheet book={book} story={editStory} onClose={() => setEditStory(undefined)} />}
+    </div>
+  )
 }
 
 /** Entry point from a "Lesen" activity/to-do: pick the book, then log the progress. */

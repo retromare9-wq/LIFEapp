@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 // Relative base + HashRouter: the build runs from any sub-path (e.g. GitHub Pages).
 export default defineConfig({
   base: './',
+  // Shown in the settings, so it is easy to tell whether the phone runs the latest version.
+  define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   plugins: [
     react(),
     VitePWA({
