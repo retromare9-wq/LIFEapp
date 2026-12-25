@@ -5,7 +5,7 @@ import { db, nowIso, rememberTags, type Book, type BookStatus, type ReadingLog }
 import { fmtShort, todayKey } from '../lib/date'
 import { DeleteHint, RewardToggle, Sheet, TagInput, TopBar, confirmDelete } from '../components/ui'
 import { IconPlus } from '../components/Icons'
-import { byOrder, currentPage, pageFromPercent, recomputeBook } from '../lib/reading'
+import { addRemainingPages, bookProgress, byOrder, currentPage, pageFromPercent, recomputeBook, storiesOf, storyBase } from '../lib/reading'
 
 const STATUS_LABEL: Record<BookStatus, string> = { planned: 'Wunschliste', reading: 'lese ich gerade', finished: 'gelesen', dnf: 'abgebrochen (DNF)' }
 
@@ -34,6 +34,7 @@ export function BookForm({ book, initial, onClose }: { book?: Book; initial?: Pa
       startDate: b.startDate || undefined, endDate: b.endDate || undefined,
       totalPages: b.totalPages || undefined, rating: b.status === 'finished' ? b.rating : undefined, noReward: !!b.noReward,
       startPage: startPage || undefined,
+      isCollection: !!b.isCollection,
     }
     if (book?.id != null) {
       await db.books.update(book.id, data)
@@ -56,6 +57,11 @@ export function BookForm({ book, initial, onClose }: { book?: Book; initial?: Pa
           </div>
         )}
         <label className="field">Titel<input type="text" autoFocus={!b.title} value={b.title ?? ''} onChange={(e) => set({ title: e.target.value })} /></label>
+        <button type="button" className={`btn small ${b.isCollection ? 'primary' : ''}`} aria-pressed={!!b.isCollection}
+          onClick={() => set({ isCollection: !b.isCollection })}>
+          {b.isCollection ? '✓ ' : ''}Erzählungen
+        </button>
+        {b.isCollection && <span className="tiny muted" style={{ marginTop: -6 }}>Band mit Erzählungen: Beim Lesefortschritt gibst du jeweils die Erzählung an.</span>}
         <label className="field">Autor/in<input type="text" value={b.author ?? ''} onChange={(e) => set({ author: e.target.value })} /></label>
         <TagInput scope="book" value={b.tags ?? []} onChange={(tags) => set({ tags })} />
         <label className="field">Seitenzahl des Buchs (optional)
@@ -121,7 +127,11 @@ export function PositionInput({ label, totalPages, value, onChange, extraMode }:
   )
 }
 
-export function ReadingLogForm({ book, log, initialDate, onClose }: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
+export function ReadingLogForm(props: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
+  return props.book.isCollection ? <StoryLogForm {...props} /> : <PageLogForm {...props} />
+}
+
+function PageLogForm({ book, log, initialDate, onClose }: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
   const [date, setDate] = useState(log?.date ?? initialDate ?? todayKey())
   const [thoughts, setThoughts] = useState(log?.thoughts ?? '')
   const [countMode, setCountMode] = useState(log != null && log.position == null && log.pages > 0)
@@ -190,6 +200,104 @@ export function ReadingLogForm({ book, log, initialDate, onClose }: { book: Book
   )
 }
 
+/** Reading progress in a collection: per story, with optional first page and the page reached. */
+function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
+  const [date, setDate] = useState(log?.date ?? initialDate ?? todayKey())
+  const [thoughts, setThoughts] = useState(log?.thoughts ?? '')
+  const [story, setStory] = useState(log?.story ?? '')
+  const [start, setStart] = useState<number | undefined>(log?.storyStart)
+  const [countMode, setCountMode] = useState(log != null && log.position == null && log.pages > 0)
+  const [pages, setPages] = useState<number | undefined>(log?.position == null ? log?.pages || undefined : undefined)
+  const [position, setPosition] = useState<number | undefined>(log?.position)
+  const [done, setDone] = useState(!!log?.storyDone)
+  const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(book.id!).toArray(), [book.id]) ?? []
+
+  const others = logs.filter((l) => l.id !== log?.id)
+  const before = others.filter((l) => byOrder(l, { ...(log ?? { createdAt: '\uffff' }), date } as ReadingLog) < 0)
+  const title = story.trim()
+  const stories = storiesOf(others)
+  const known = stories.find((x) => x.title === title)
+  const base = storyBase(title, before, start)
+  const read = countMode ? pages ?? 0 : position != null && base != null ? Math.max(0, position - base) : 0
+  const needsStart = !countMode && position != null && base == null
+  const canSave = !!title && (countMode ? !!pages : position != null && !needsStart)
+
+  const save = async () => {
+    if (!canSave) return
+    const data = {
+      bookId: book.id!, date, thoughts: thoughts.trim() || undefined, story: title,
+      storyStart: start, storyDone: done, pages: read,
+      position: countMode ? undefined : position,
+    }
+    if (log?.id != null) await db.readingLogs.update(log.id, data)
+    else await db.readingLogs.add({ ...data, createdAt: nowIso() })
+    await recomputeBook(book.id!)
+    if (book.status === 'planned') await db.books.update(book.id!, { status: 'reading', startDate: book.startDate ?? date })
+    onClose(true)
+  }
+  const remove = async () => {
+    if (log?.id == null || !confirmDelete('Leseeintrag')) return
+    await db.readingLogs.delete(log.id)
+    await recomputeBook(book.id!)
+    onClose()
+  }
+  const open = stories.filter((x) => !x.done)
+  return (
+    <Sheet title={log ? 'Leseeintrag bearbeiten' : `Gelesen: ${book.title}`} onClose={onClose}>
+      <div className="stack">
+        <label className="field">Datum<input type="date" value={date} onChange={(e) => setDate(e.target.value || todayKey())} /></label>
+        <label className="field">Erzählung
+          <input type="text" list="story-names" autoFocus={!log} placeholder="Titel der Erzählung" value={story} onChange={(e) => setStory(e.target.value)} />
+          <datalist id="story-names">{stories.map((x) => <option key={x.title} value={x.title} />)}</datalist>
+        </label>
+        {!log && open.length > 0 && (
+          <div className="chips">
+            {open.map((x) => (
+              <button key={x.title} type="button" className={`chip ${title === x.title ? 'on' : ''}`} onClick={() => setStory(x.title)}>{x.title}</button>
+            ))}
+          </div>
+        )}
+        {known && <span className="tiny muted">Bisher: {known.pages} Seiten{known.end != null ? `, bis Seite ${known.end}` : ''}{known.done ? ' · schon zu Ende gelesen' : ''}</span>}
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className={`btn small grow ${!countMode ? 'primary' : ''}`} onClick={() => setCountMode(false)}>Seitenzahlen</button>
+          <button type="button" className={`btn small grow ${countMode ? 'primary' : ''}`} onClick={() => setCountMode(true)}>Anzahl Seiten</button>
+        </div>
+        {countMode ? (
+          <label className="field">Gelesene Seiten
+            <input type="number" inputMode="numeric" min={0} value={pages ?? ''} onChange={(e) => setPages(Number(e.target.value) || undefined)} />
+          </label>
+        ) : (
+          <div className="row">
+            <label className="field grow">Startseite {known ? '(optional)' : ''}
+              <input type="number" inputMode="numeric" min={1} value={start ?? ''} placeholder={known ? 'wie bisher' : 'z. B. 87'}
+                onChange={(e) => setStart(Number(e.target.value) || undefined)} />
+            </label>
+            <label className="field grow">{done ? 'Endseite' : 'Seite jetzt'}
+              <input type="number" inputMode="numeric" min={1} value={position ?? ''} onChange={(e) => setPosition(Number(e.target.value) || undefined)} />
+            </label>
+          </div>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} />
+          Erzählung zu Ende gelesen
+        </label>
+        {needsStart && <div className="small" style={{ color: 'var(--rel-mid)' }}>Neue Erzählung: Bitte die Startseite angeben (oder „Anzahl Seiten“ wählen).</div>}
+        {!countMode && position != null && base != null && (
+          <div className="small" style={{ color: 'var(--mood-5)' }}>= {read} Seiten gelesen</div>
+        )}
+        <label className="field">Gedanken (optional)
+          <textarea style={{ minHeight: 100 }} value={thoughts} onChange={(e) => setThoughts(e.target.value)} />
+        </label>
+      </div>
+      <div className="sheet-actions">
+        {log && <button className="btn danger" onClick={remove}>Löschen</button>}
+        <button className="btn ghost" onClick={() => onClose()}>Abbrechen</button>
+        <button className="btn primary" onClick={save} disabled={!canSave}>Speichern</button>
+      </div>
+    </Sheet>
+  )
+}
+
 /** Entry point from a "Lesen" activity/to-do: pick the book, then log the progress. */
 export function ReadingEntry() {
   const navigate = useNavigate()
@@ -223,15 +331,20 @@ export function ReadingEntry() {
   )
 }
 
-function usePagesByBook() {
+/** Pages read and number of stories per book. */
+function useReadingStats() {
   return useLiveQuery(async () => {
-    const map = new Map<number, number>()
-    ;(await db.readingLogs.toArray()).forEach((l) => map.set(l.bookId, (map.get(l.bookId) ?? 0) + (l.pages || 0)))
-    return map
-  }) ?? new Map<number, number>()
+    const pages = new Map<number, number>()
+    const stories = new Map<number, Set<string>>()
+    ;(await db.readingLogs.toArray()).forEach((l) => {
+      pages.set(l.bookId, (pages.get(l.bookId) ?? 0) + (l.pages || 0))
+      if (l.story) stories.set(l.bookId, (stories.get(l.bookId) ?? new Set()).add(l.story))
+    })
+    return { pages, stories: new Map([...stories].map(([id, set]) => [id, set.size])) }
+  }) ?? { pages: new Map<number, number>(), stories: new Map<number, number>() }
 }
 
-function BookItem({ b, pages, deleteMode, onLog }: { b: Book; pages: number; deleteMode?: boolean; onLog?: () => void }) {
+function BookItem({ b, pages, stories = 0, deleteMode, onLog }: { b: Book; pages: number; stories?: number; deleteMode?: boolean; onLog?: () => void }) {
   const navigate = useNavigate()
   const click = async () => {
     if (!deleteMode) return navigate(`/lesen/${b.id}`)
@@ -253,6 +366,11 @@ function BookItem({ b, pages, deleteMode, onLog }: { b: Book; pages: number; del
           {b.tags.length > 0 && <span> · {b.tags.map((t) => `#${t}`).join(' ')}</span>}
         </div>
         {b.status === 'finished' && b.rating && <Stars value={b.rating} size={16} />}
+        {b.isCollection && stories > 0 && !deleteMode && (
+          <button className="chip" style={{ marginTop: 6 }} onClick={(e) => { e.stopPropagation(); navigate(`/lesen/${b.id}/erzaehlungen`) }}>
+            📖 {stories} Erzählung{stories === 1 ? '' : 'en'} →
+          </button>
+        )}
       </div>
       {onLog && !deleteMode && (
         <button className="icon-btn" aria-label="Lesefortschritt eintragen" onClick={(e) => { e.stopPropagation(); onLog() }}><IconPlus /></button>
@@ -266,7 +384,7 @@ export function BooksPage() {
   const [deleteMode, setDeleteMode] = useState(false)
   const [logging, setLogging] = useState<Book>()
   const books = useLiveQuery(() => db.books.toArray()) ?? []
-  const pages = usePagesByBook()
+  const stats = useReadingStats()
   const reading = books.filter((b) => b.status === 'reading').sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
   const planned = books.filter((b) => b.status === 'planned').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const doneCount = books.filter((b) => b.status === 'finished' || b.status === 'dnf').length
@@ -277,10 +395,10 @@ export function BooksPage() {
       <DeleteHint active={deleteMode} />
       <Link to="/lesen/gelesen" className="btn ghost small" style={{ marginBottom: 12 }}>Gelesene Bücher ({doneCount}) →</Link>
       <div className="section-title">Lese ich gerade</div>
-      <div className="list">{reading.map((b) => <BookItem key={b.id} b={b} pages={pages.get(b.id!) ?? 0} deleteMode={deleteMode} onLog={() => setLogging(b)} />)}</div>
+      <div className="list">{reading.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} deleteMode={deleteMode} onLog={() => setLogging(b)} />)}</div>
       {!reading.length && <div className="small muted">Gerade kein Buch in Arbeit.</div>}
       <div className="section-title">Wunschliste</div>
-      <div className="list">{planned.map((b) => <BookItem key={b.id} b={b} pages={pages.get(b.id!) ?? 0} deleteMode={deleteMode} />)}</div>
+      <div className="list">{planned.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} deleteMode={deleteMode} />)}</div>
       {!planned.length && <div className="small muted">Noch nichts auf der Wunschliste.</div>}
       {adding && <BookForm onClose={() => setAdding(false)} />}
       {logging && <ReadingLogForm book={logging} onClose={() => setLogging(undefined)} />}
@@ -290,12 +408,12 @@ export function BooksPage() {
 
 export function BooksFinished() {
   const books = useLiveQuery(() => db.books.filter((b) => b.status === 'finished' || b.status === 'dnf').toArray()) ?? []
-  const pages = usePagesByBook()
+  const stats = useReadingStats()
   const sorted = [...books].sort((a, b) => (b.endDate ?? '').localeCompare(a.endDate ?? ''))
   return (
     <div className="page">
       <TopBar title="Gelesene Bücher" />
-      <div className="list">{sorted.map((b) => <BookItem key={b.id} b={b} pages={pages.get(b.id!) ?? 0} />)}</div>
+      <div className="list">{sorted.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} />)}</div>
       {!sorted.length && <div className="empty">Noch kein Buch beendet.</div>}
     </div>
   )
@@ -308,16 +426,22 @@ export function BookDetail() {
   const [logForm, setLogForm] = useState<ReadingLog | 'new'>()
   const [finishing, setFinishing] = useState(false)
   const [rating, setRating] = useState<number>()
+  const [finishPages, setFinishPages] = useState<number>()
   const book = useLiveQuery(() => db.books.get(bookId), [bookId])
   const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(bookId).toArray(), [bookId]) ?? []
   if (!book) return <div className="page"><TopBar title="Buch" /></div>
 
   const total = logs.reduce((s, l) => s + (l.pages || 0), 0)
-  const page = currentPage(book, logs)
+  const page = bookProgress(book, logs)
+  const stories = book.isCollection ? storiesOf(logs) : []
   const sorted = [...logs].sort((a, b) => `${b.date}${b.createdAt}`.localeCompare(`${a.date}${a.createdAt}`))
   const today = todayKey()
+  // Finishing means read to the end: the pages left up to the page count are added for today.
   const finish = async () => {
-    await db.books.update(bookId, { status: 'finished', endDate: book.endDate ?? today, rating, startDate: book.startDate ?? logs[0]?.date })
+    const totalPages = book.totalPages ?? finishPages
+    const endDate = book.endDate ?? today
+    await db.books.update(bookId, { status: 'finished', endDate, rating, totalPages, startDate: book.startDate ?? logs[0]?.date })
+    await addRemainingPages({ ...book, totalPages }, endDate)
     setFinishing(false)
   }
   const dnf = async () => {
@@ -338,9 +462,11 @@ export function BookDetail() {
         </div>
         {book.tags.length > 0 && <div className="chips">{book.tags.map((t) => <span key={t} className="chip">#{t}</span>)}</div>}
         <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
-          <span className="muted small">Seite</span>
+          <span className="muted small">{book.isCollection ? 'Gelesen' : 'Seite'}</span>
           <span className="num" style={{ fontSize: 22 }}>{page}</span>
-          {book.totalPages ? <span className="muted small">von {book.totalPages} ({Math.round((100 * page) / book.totalPages)} %)</span> : null}
+          <span className="muted small">
+            {book.totalPages ? `von ${book.totalPages}${book.isCollection ? ' Seiten' : ''} (${Math.round((100 * page) / book.totalPages)} %)` : book.isCollection ? 'Seiten' : ''}
+          </span>
         </div>
         {book.totalPages ? <div className="progress"><div style={{ width: `${Math.min(100, (100 * page) / book.totalPages)}%` }} /></div> : null}
         <div className="small muted num">{total} Seiten in der App erfasst{book.startPage ? ` · Einstieg bei Seite ${book.startPage}` : ''}</div>
@@ -350,11 +476,23 @@ export function BookDetail() {
         {book.status === 'finished' && <Stars value={book.rating} onChange={(r) => db.books.update(bookId, { rating: r })} />}
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
           {book.status === 'planned' && <button className="btn small primary" onClick={() => db.books.update(bookId, { status: 'reading', startDate: book.startDate ?? today })}>Lesen beginnen</button>}
-          {(book.status === 'reading' || book.status === 'planned') && <button className="btn small" onClick={() => { setRating(undefined); setFinishing(true) }}>Lesen beenden</button>}
+          {(book.status === 'reading' || book.status === 'planned') && <button className="btn small" onClick={() => { setRating(undefined); setFinishPages(undefined); setFinishing(true) }}>Lesen beenden</button>}
           {(book.status === 'reading' || book.status === 'planned') && <button className="btn small ghost" onClick={dnf}>DNF</button>}
           {(book.status === 'finished' || book.status === 'dnf') && <button className="btn small ghost" onClick={() => db.books.update(bookId, { status: 'reading', endDate: undefined })}>Wieder lesen</button>}
         </div>
       </div>
+
+      {book.isCollection && (
+        <>
+          <div className="section-title row" style={{ justifyContent: 'space-between' }}>
+            <span>Erzählungen</span>
+            {stories.length > 0 && <Link to={`/lesen/${bookId}/erzaehlungen`} className="chip" style={{ textTransform: 'none', letterSpacing: 'normal' }}>Alle ansehen →</Link>}
+          </div>
+          {stories.length ? (
+            <div className="chips">{stories.map((x) => <span key={x.title} className={`chip ${x.done ? 'on' : ''}`}>{x.done ? '✓ ' : ''}{x.title}</span>)}</div>
+          ) : <div className="small muted">Noch keine Erzählung eingetragen.</div>}
+        </>
+      )}
 
       <div className="section-title row" style={{ justifyContent: 'space-between' }}>
         <span>Verlauf</span>
@@ -365,7 +503,7 @@ export function BookDetail() {
           <div key={l.id} className="item" role="button" onClick={() => setLogForm(l)} style={{ alignItems: 'flex-start' }}>
             <div className="grow">
               <div className="meta num">
-                {fmtShort(l.date)}{l.pages ? ` · ${l.pages} Seiten` : ''}
+                {fmtShort(l.date)}{l.story ? ` · ${l.story}${l.storyDone ? ' ✓' : ''}` : ''}{l.isRemainder ? ' · Rest bis Buchende' : ''}{l.pages ? ` · ${l.pages} Seiten` : ''}
                 {l.percent != null ? ` · bis ${l.percent} %` : l.position != null ? ` · bis Seite ${l.position}` : ''}
               </div>
               {l.thoughts && <div className="pre">{l.thoughts}</div>}
@@ -379,7 +517,17 @@ export function BookDetail() {
       {logForm && <ReadingLogForm book={book} log={logForm === 'new' ? undefined : logForm} onClose={() => setLogForm(undefined)} />}
       {finishing && (
         <Sheet title="Buch beendet 🎉" onClose={() => setFinishing(false)}>
-          <p className="small muted" style={{ marginTop: 0 }}>Wie viele Punkte gibst du „{book.title}“?</p>
+          <p className="small muted" style={{ marginTop: 0 }}>
+            {book.totalPages
+              ? page < book.totalPages ? `Die restlichen ${book.totalPages - page} Seiten bis Seite ${book.totalPages} werden heute als gelesen eingetragen.` : 'Du hast alle Seiten erfasst.'
+              : 'Trag die Seitenzahl des Buchs ein, dann werden die restlichen Seiten als gelesen eingetragen.'}
+          </p>
+          {!book.totalPages && (
+            <label className="field" style={{ marginBottom: 12 }}>Seitenzahl des Buchs (optional)
+              <input type="number" inputMode="numeric" min={1} value={finishPages ?? ''} onChange={(e) => setFinishPages(Number(e.target.value) || undefined)} />
+            </label>
+          )}
+          <p className="small muted">Wie viele Punkte gibst du „{book.title}“?</p>
           <Stars value={rating} onChange={setRating} size={36} />
           <div className="sheet-actions">
             <button className="btn ghost" onClick={() => setFinishing(false)}>Abbrechen</button>
@@ -387,6 +535,38 @@ export function BookDetail() {
           </div>
         </Sheet>
       )}
+    </div>
+  )
+}
+
+export function BookStories() {
+  const { id } = useParams()
+  const bookId = Number(id)
+  const book = useLiveQuery(() => db.books.get(bookId), [bookId])
+  const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(bookId).toArray(), [bookId]) ?? []
+  const stories = storiesOf(logs)
+  return (
+    <div className="page">
+      <TopBar title={book ? `Erzählungen: ${book.title}` : 'Erzählungen'} />
+      <div className="list">
+        {stories.map((x) => {
+          const range = x.start != null || x.end != null ? `S. ${x.start ?? '?'}–${x.end ?? '?'}` : ''
+          const dates = x.firstDate === x.lastDate ? fmtShort(x.firstDate) : `${fmtShort(x.firstDate)} – ${fmtShort(x.lastDate)}`
+          return (
+            <div key={x.title} className="item" style={{ alignItems: 'flex-start' }}>
+              <span className="stripe" style={{ background: x.done ? 'var(--mood-5)' : 'var(--magenta)' }} />
+              <div className="grow">
+                <div className="title">{x.title}{x.done ? ' ✓' : ''}</div>
+                <div className="meta num">{[x.done ? 'gelesen' : 'angefangen', dates, range, `${x.pages} Seiten`].filter(Boolean).join(' · ')}</div>
+                {x.logs.filter((l) => l.thoughts).map((l) => (
+                  <div key={l.id} className="small pre" style={{ marginTop: 6 }}><span className="muted num">{fmtShort(l.date)}:</span> {l.thoughts}</div>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {!stories.length && <div className="empty">Noch keine Erzählung eingetragen.</div>}
     </div>
   )
 }

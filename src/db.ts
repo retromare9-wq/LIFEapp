@@ -187,6 +187,8 @@ export interface Book {
   totalPages?: number
   /** page already reached when the book was added (not counted as read in the app) */
   startPage?: number
+  /** a collection of short stories: progress is logged per story */
+  isCollection?: boolean
   /** 1–5, only for finished books */
   rating?: number
   noReward?: boolean
@@ -203,6 +205,14 @@ export interface ReadingLog {
   position?: number
   /** progress in % if it was entered that way (e-books) */
   percent?: number
+  /** collections: the story read in this session */
+  story?: string
+  /** collections: first page of the story, if given */
+  storyStart?: number
+  /** collections: the story was read to its end in this session */
+  storyDone?: boolean
+  /** pages added automatically up to the last page when the book was finished */
+  isRemainder?: boolean
   thoughts?: string
   createdAt: string
 }

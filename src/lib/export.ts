@@ -112,7 +112,7 @@ export async function exportTextZip() {
     return [
       `${b.title}${b.author ? ` – ${b.author}` : ''}  [${BOOK_STATUS[b.status]}${b.rating ? `, ${'★'.repeat(b.rating)}` : ''}]`,
       `  ${[b.startDate && `Beginn ${fmtShort(b.startDate)}`, b.endDate && `Ende ${fmtShort(b.endDate)}`, `${pages} Seiten`, b.tags.map((t) => `#${t}`).join(' ')].filter(Boolean).join(' | ')}`,
-      ...logs.map((l) => `  ${fmtShort(l.date)}: ${l.pages} Seiten${l.thoughts ? `\n    ${l.thoughts}` : ''}`),
+      ...logs.map((l) => `  ${fmtShort(l.date)}: ${l.story ? `${l.story}${l.storyDone ? ' (zu Ende)' : ''} – ` : ''}${l.isRemainder ? 'Rest bis Buchende – ' : ''}${l.pages} Seiten${l.thoughts ? `\n    ${l.thoughts}` : ''}`),
     ].join('\n')
   }).join('\n\n'))
 
