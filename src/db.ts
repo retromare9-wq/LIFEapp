@@ -207,8 +207,10 @@ export interface ReadingLog {
   percent?: number
   /** collections: the story read in this session */
   story?: string
-  /** collections: first page of the story, if given */
+  /** collections: first page of the story in the book */
   storyStart?: number
+  /** collections: last page of the story in the book */
+  storyEnd?: number
   /** collections: the story was read to its end in this session */
   storyDone?: boolean
   /** pages added automatically up to the last page when the book was finished */

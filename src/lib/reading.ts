@@ -25,14 +25,14 @@ export const pageFromPercent = (book: Book, percent: number) =>
   book.totalPages ? Math.round((book.totalPages * percent) / 100) : undefined
 
 /**
- * Collections: the page before which the next session of `story` starts counting. A given first
- * page counts itself as read (pages 10–25 are 16 pages); otherwise the story's last page so far.
+ * Collections: the page before which the next session of `story` starts counting: the story's
+ * last page reached so far, or the page before its first page (pages 10–25 are 16 pages).
  */
 export function storyBase(story: string | undefined, before: ReadingLog[], storyStart?: number) {
-  if (storyStart != null) return storyStart - 1
-  let base: number | undefined
-  for (const l of [...before].filter((x) => x.story === story).sort(byOrder)) {
-    if (l.storyStart != null) base = l.storyStart - 1
+  const earlier = [...before].filter((x) => x.story === story).sort(byOrder)
+  const start = storyStart ?? earlier.find((l) => l.storyStart != null)?.storyStart
+  let base = start != null ? start - 1 : undefined
+  for (const l of earlier) {
     if (l.position != null) base = l.position
     else if (base != null) base += l.pages || 0
   }
@@ -65,8 +65,11 @@ export interface StorySummary {
   pages: number
   firstDate: string
   lastDate: string
+  /** first and last page of the story in the book */
   start?: number
   end?: number
+  /** highest page reached */
+  reached?: number
   done: boolean
   logs: ReadingLog[]
 }
@@ -79,12 +82,14 @@ export function storiesOf(logs: ReadingLog[]): StorySummary[] {
     const s = map.get(l.story) ?? { title: l.story, pages: 0, firstDate: l.date, lastDate: l.date, done: false, logs: [] }
     s.pages += l.pages || 0
     s.lastDate = l.date
-    if (l.storyStart != null && (s.start == null || l.storyStart < s.start)) s.start = l.storyStart
-    if (l.position != null && (s.end == null || l.position > s.end)) s.end = l.position
+    if (l.storyStart != null) s.start = l.storyStart
+    if (l.storyEnd != null) s.end = l.storyEnd
+    if (l.position != null && (s.reached == null || l.position > s.reached)) s.reached = l.position
     if (l.storyDone) s.done = true
     s.logs.push(l)
     map.set(l.story, s)
   }
+  for (const s of map.values()) if (s.end != null && s.reached != null && s.reached >= s.end) s.done = true
   return [...map.values()]
 }
 
