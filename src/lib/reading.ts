@@ -74,7 +74,7 @@ export interface StorySummary {
   logs: ReadingLog[]
 }
 
-/** Stories of a collection in the order they were started. */
+/** Stories of a collection in book order (by first page); stories without page numbers follow in reading order. */
 export function storiesOf(logs: ReadingLog[]): StorySummary[] {
   const map = new Map<string, StorySummary>()
   for (const l of [...logs].sort(byOrder)) {
@@ -90,7 +90,7 @@ export function storiesOf(logs: ReadingLog[]): StorySummary[] {
     map.set(l.story, s)
   }
   for (const s of map.values()) if (s.end != null && s.reached != null && s.reached >= s.end) s.done = true
-  return [...map.values()]
+  return [...map.values()].sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity) || a.firstDate.localeCompare(b.firstDate))
 }
 
 /**
