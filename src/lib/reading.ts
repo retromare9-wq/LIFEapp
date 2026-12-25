@@ -85,7 +85,8 @@ export function storiesOf(logs: ReadingLog[]): StorySummary[] {
     if (l.storyStart != null) s.start = l.storyStart
     if (l.storyEnd != null) s.end = l.storyEnd
     if (l.position != null && (s.reached == null || l.position > s.reached)) s.reached = l.position
-    if (l.storyDone) s.done = true
+    // The "read to the end" flag only counts for sessions without page numbers.
+    if (l.storyDone && l.position == null) s.done = true
     s.logs.push(l)
     map.set(l.story, s)
   }
