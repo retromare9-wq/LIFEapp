@@ -109,3 +109,11 @@ export async function addRemainingPages(book: Book, date: string) {
   await recomputeBook(book.id!)
   return remaining
 }
+
+/** Pages of a story done so far and its share of the story's length. */
+export function storyProgress(s: Pick<StorySummary, 'start' | 'end' | 'reached' | 'pages' | 'done'>) {
+  const length = s.start != null && s.end != null && s.end >= s.start ? s.end - s.start + 1 : undefined
+  const done = s.reached != null && s.start != null ? Math.max(0, s.reached - s.start + 1) : s.pages
+  const capped = length != null ? Math.min(length, done) : done
+  return { length, done: capped, percent: length ? Math.round((100 * capped) / length) : s.done ? 100 : undefined }
+}

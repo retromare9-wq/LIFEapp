@@ -5,7 +5,7 @@ import { db, nowIso, rememberTags, type Book, type BookStatus, type ReadingLog }
 import { fmtShort, todayKey } from '../lib/date'
 import { DeleteHint, RewardToggle, Sheet, TagInput, TopBar, confirmDelete } from '../components/ui'
 import { IconPlus } from '../components/Icons'
-import { addRemainingPages, bookProgress, byOrder, currentPage, pageFromPercent, recomputeBook, storiesOf, storyBase } from '../lib/reading'
+import { addRemainingPages, bookProgress, byOrder, currentPage, pageFromPercent, recomputeBook, storiesOf, storyBase, storyProgress, type StorySummary } from '../lib/reading'
 
 const STATUS_LABEL: Record<BookStatus, string> = { planned: 'Wunschliste', reading: 'lese ich gerade', finished: 'gelesen', dnf: 'abgebrochen (DNF)' }
 
@@ -127,7 +127,7 @@ export function PositionInput({ label, totalPages, value, onChange, extraMode }:
   )
 }
 
-export function ReadingLogForm(props: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
+export function ReadingLogForm(props: { book: Book; log?: ReadingLog; initialDate?: string; initialStory?: string; onClose: (saved?: boolean) => void }) {
   return props.book.isCollection ? <StoryLogForm {...props} /> : <PageLogForm {...props} />
 }
 
@@ -200,38 +200,79 @@ function PageLogForm({ book, log, initialDate, onClose }: { book: Book; log?: Re
   )
 }
 
+const NEW_STORY = '__new'
+
+/** One story with its pages in the book and a progress bar. */
+function StoryRow({ s, onLog }: { s: StorySummary; onLog?: () => void }) {
+  const p = storyProgress(s)
+  return (
+    <div className="story-row">
+      <div className="row" style={{ gap: 8 }}>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <div className="small" style={{ fontWeight: 500 }}>{s.title}{s.done ? ' ✓' : ''}</div>
+          <div className="tiny muted num">
+            {s.start != null ? `S. ${s.start}–${s.end ?? '?'}` : 'ohne Seitenangaben'}
+            {p.length ? ` · ${p.done}/${p.length} Seiten` : ` · ${s.pages} Seiten`}
+            {!s.done && s.reached != null ? ` · bei S. ${s.reached}` : ''}
+          </div>
+        </div>
+        {onLog && !s.done && (
+          <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label={`Fortschritt für ${s.title} eintragen`}
+            onClick={(e) => { e.stopPropagation(); onLog() }}><IconPlus /></button>
+        )}
+      </div>
+      {p.percent != null && <div className="progress" style={{ height: 6, marginTop: 6 }}><div style={{ width: `${p.percent}%` }} /></div>}
+    </div>
+  )
+}
+
 /**
- * Reading progress in a collection. A story is defined once by its first and last page in the book;
- * each session then only records the page reached within it.
+ * Reading progress in a collection. A story is set up once with its first and last page in the book;
+ * later sessions are picked from the list of unfinished stories and only record the current page.
  */
-function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: ReadingLog; initialDate?: string; onClose: (saved?: boolean) => void }) {
+function StoryLogForm({ book, log, initialDate, initialStory, onClose }: {
+  book: Book; log?: ReadingLog; initialDate?: string; initialStory?: string; onClose: (saved?: boolean) => void
+}) {
   const [date, setDate] = useState(log?.date ?? initialDate ?? todayKey())
   const [thoughts, setThoughts] = useState(log?.thoughts ?? '')
-  const [story, setStory] = useState(log?.story ?? '')
-  const [range, setRange] = useState<{ start?: number; end?: number }>({ start: log?.storyStart, end: log?.storyEnd })
+  const [choice, setChoice] = useState<string | undefined>(log?.story ?? initialStory)
+  const [newTitle, setNewTitle] = useState('')
+  const [range, setRange] = useState<{ start?: number; end?: number }>({})
   const [editRange, setEditRange] = useState(false)
   const [countMode, setCountMode] = useState(log != null && log.position == null && log.pages > 0)
   const [pages, setPages] = useState<number | undefined>(log?.position == null ? log?.pages || undefined : undefined)
   const [position, setPosition] = useState<number | undefined>(log?.position)
   const [countDone, setCountDone] = useState(!!log?.storyDone)
-  const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(book.id!).toArray(), [book.id]) ?? []
+  const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(book.id!).toArray(), [book.id])
 
-  const others = logs.filter((l) => l.id !== log?.id)
-  const before = others.filter((l) => byOrder(l, { ...(log ?? { createdAt: '\uffff' }), date } as ReadingLog) < 0)
-  const title = story.trim()
+  const all = logs ?? []
+  const others = all.filter((l) => l.id !== log?.id)
   const stories = storiesOf(others)
-  const known = stories.find((x) => x.title === title)
-  // A known story keeps its pages unless they are being changed.
-  const useKnown = !!known && known.start != null && !editRange && range.start == null
-  const start = useKnown ? known!.start : range.start
-  const end = useKnown ? known!.end : range.end
-  const length = start != null && end != null && end >= start ? end - start + 1 : undefined
+  const open = stories.filter((x) => !x.done || x.title === log?.story)
+  // Without an explicit choice: the first unfinished story, or a new one.
+  const selected = choice ?? (logs ? open[0]?.title ?? NEW_STORY : undefined)
+  const isNew = selected === NEW_STORY
+  const known = isNew ? undefined : stories.find((x) => x.title === selected)
+  const title = isNew ? newTitle.trim() : selected ?? ''
+  const editing = isNew || editRange
+  const start = editing ? range.start : known?.start
+  const end = editing ? range.end : known?.end
+  const rangeOk = start != null && end != null && end >= start
+  const length = rangeOk ? end! - start! + 1 : undefined
+
+  const before = others.filter((l) => byOrder(l, { ...(log ?? { createdAt: '\uffff' }), date } as ReadingLog) < 0)
   const base = storyBase(title, before, start)
   const read = countMode ? pages ?? 0 : position != null && base != null ? Math.max(0, position - base) : 0
-  const rangeOk = start != null && end != null && end >= start
   const outside = !countMode && position != null && rangeOk && (position < start! || position > end!)
   const done = countMode ? countDone : position != null && end != null && position >= end
-  const canSave = !!title && (countMode ? !!pages : rangeOk && position != null && !outside)
+  const canSave = !!title && !outside && (countMode
+    ? !!pages || isNew
+    : isNew ? rangeOk : position != null && (rangeOk || known?.start == null))
+
+  // Progress after this entry, for the preview bars.
+  const reachedAfter = position ?? known?.reached
+  const storyAfter = storyProgress({ start, end, reached: countMode ? known?.reached : reachedAfter, pages: (known?.pages ?? 0) + (countMode ? read : 0), done })
+  const bookAfter = bookProgress(book, others) + read
 
   const save = async () => {
     if (!canSave) return
@@ -242,10 +283,9 @@ function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: R
     }
     if (log?.id != null) await db.readingLogs.update(log.id, data)
     else await db.readingLogs.add({ ...data, createdAt: nowIso() })
-    // Changed story pages apply to all sessions of that story.
-    if (start != null || end != null) {
-      await db.readingLogs.where('bookId').equals(book.id!).filter((l) => l.story === title)
-        .modify({ storyStart: start, storyEnd: end })
+    // The story's pages apply to all its sessions.
+    if (editing && rangeOk) {
+      await db.readingLogs.where('bookId').equals(book.id!).filter((l) => l.story === title).modify({ storyStart: start, storyEnd: end })
     }
     await recomputeBook(book.id!)
     if (book.status === 'planned') await db.books.update(book.id!, { status: 'reading', startDate: book.startDate ?? date })
@@ -257,52 +297,44 @@ function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: R
     await recomputeBook(book.id!)
     onClose()
   }
-  const pick = (t: string) => { setStory(t); setEditRange(false); setRange({}) }
-  const open = stories.filter((x) => !x.done)
+
   return (
     <Sheet title={log ? 'Leseeintrag bearbeiten' : `Gelesen: ${book.title}`} onClose={onClose}>
       <div className="stack">
         <label className="field">Datum<input type="date" value={date} onChange={(e) => setDate(e.target.value || todayKey())} /></label>
         <label className="field">Erzählung
-          <input type="text" list="story-names" autoFocus={!log} placeholder="Titel der Erzählung" value={story}
-            onChange={(e) => { setStory(e.target.value); setEditRange(false) }} />
-          <datalist id="story-names">{stories.map((x) => <option key={x.title} value={x.title} />)}</datalist>
+          <select value={selected ?? ''} onChange={(e) => { setChoice(e.target.value); setEditRange(false); setRange({}); setPosition(undefined) }}>
+            {open.map((x) => <option key={x.title} value={x.title}>{x.title}</option>)}
+            <option value={NEW_STORY}>＋ Neue Erzählung …</option>
+          </select>
         </label>
-        {!log && open.length > 0 && (
-          <div className="chips">
-            {open.map((x) => (
-              <button key={x.title} type="button" className={`chip ${title === x.title ? 'on' : ''}`} onClick={() => pick(x.title)}>{x.title}</button>
-            ))}
-          </div>
-        )}
 
-        {useKnown ? (
-          <div className="card small row" style={{ justifyContent: 'space-between', padding: '8px 12px' }}>
-            <span className="num">
-              S. {known!.start}–{known!.end ?? '?'}{length ? ` · ${length} Seiten` : ''}
-              {known!.reached != null ? ` · bisher bis S. ${known!.reached}` : ''}
-            </span>
-            <button type="button" className="chip" onClick={() => { setEditRange(true); setRange({ start: known!.start, end: known!.end }) }}>ändern</button>
-          </div>
-        ) : title && (
+        {isNew && (
+          <label className="field">Titel der Erzählung
+            <input type="text" autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+          </label>
+        )}
+        {editing ? (
           <div className="field" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span className="small muted">Seiten der Erzählung im Buch</span>
             <div className="row">
-              <input type="number" inputMode="numeric" min={1} placeholder="Anfang" value={range.start ?? ''}
+              <input type="number" inputMode="numeric" min={1} placeholder="Startseite" value={range.start ?? ''}
                 onChange={(e) => setRange({ ...range, start: Number(e.target.value) || undefined })} />
               <span className="muted">–</span>
-              <input type="number" inputMode="numeric" min={1} placeholder="Ende" value={range.end ?? ''}
+              <input type="number" inputMode="numeric" min={1} placeholder="Endseite" value={range.end ?? ''}
                 onChange={(e) => setRange({ ...range, end: Number(e.target.value) || undefined })} />
             </div>
             {length && <span className="tiny muted">{length} Seiten lang</span>}
-            {start != null && end != null && end < start && <span className="tiny" style={{ color: 'var(--rel-mid)' }}>Die Endseite liegt vor der Anfangsseite.</span>}
+            {start != null && end != null && end < start && <span className="tiny" style={{ color: 'var(--rel-mid)' }}>Die Endseite liegt vor der Startseite.</span>}
+          </div>
+        ) : known && (
+          <div className="card" style={{ padding: '8px 12px' }}>
+            <StoryRow s={known} />
+            <button type="button" className="btn ghost small" style={{ marginTop: 8 }}
+              onClick={() => { setEditRange(true); setRange({ start: known.start, end: known.end }) }}>Seiten der Erzählung ändern</button>
           </div>
         )}
 
-        <div className="row" style={{ gap: 6 }}>
-          <button type="button" className={`btn small grow ${!countMode ? 'primary' : ''}`} onClick={() => setCountMode(false)}>Aktuelle Seite</button>
-          <button type="button" className={`btn small grow ${countMode ? 'primary' : ''}`} onClick={() => setCountMode(true)}>Anzahl Seiten</button>
-        </div>
         {countMode ? (
           <>
             <label className="field">Gelesene Seiten
@@ -315,16 +347,37 @@ function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: R
           </>
         ) : (
           <div className="row" style={{ alignItems: 'flex-end' }}>
-            <label className="field grow">Wo bist du jetzt? (Seite)
+            <label className="field grow">Aktuelle Seite{isNew ? ' (leer = Startseite)' : ''}
               <input type="number" inputMode="numeric" min={1} value={position ?? ''} onChange={(e) => setPosition(Number(e.target.value) || undefined)} />
             </label>
             {end != null && <button type="button" className="btn" onClick={() => setPosition(end)}>Bis zum Ende</button>}
           </div>
         )}
-        {!countMode && title && !rangeOk && <div className="small" style={{ color: 'var(--rel-mid)' }}>Bitte Anfangs- und Endseite der Erzählung angeben (oder „Anzahl Seiten“ wählen).</div>}
+        <button type="button" className="btn ghost small" onClick={() => setCountMode(!countMode)}>
+          {countMode ? 'Mit Seitenzahlen eintragen' : 'Ohne Seitenzahlen eintragen (Anzahl Seiten)'}
+        </button>
+
+        {!countMode && isNew && title && !rangeOk && <div className="small" style={{ color: 'var(--rel-mid)' }}>Bitte Start- und Endseite der Erzählung angeben.</div>}
         {outside && <div className="small" style={{ color: 'var(--rel-mid)' }}>Seite {position} liegt außerhalb der Erzählung (S. {start}–{end}).</div>}
-        {!countMode && position != null && base != null && !outside && (
-          <div className="small" style={{ color: 'var(--mood-5)' }}>= {read} Seiten gelesen{done ? ' · Erzählung zu Ende ✓' : ''}</div>
+        {title && !outside && (rangeOk || countMode) && (
+          <div className="card stack" style={{ padding: '10px 12px', gap: 6 }}>
+            <div className="small" style={{ color: 'var(--mood-5)' }}>
+              {read ? `= ${read} Seiten gelesen` : isNew && position == null ? 'Du stehst am Anfang der Erzählung.' : 'Noch keine Seiten gelesen.'}
+              {done ? ' · Erzählung zu Ende ✓' : ''}
+            </div>
+            {storyAfter.percent != null && (
+              <>
+                <span className="tiny muted">Erzählung: {storyAfter.percent} %</span>
+                <div className="progress" style={{ height: 6 }}><div style={{ width: `${storyAfter.percent}%` }} /></div>
+              </>
+            )}
+            {book.totalPages ? (
+              <>
+                <span className="tiny muted">Buch: {bookAfter}/{book.totalPages} Seiten ({Math.min(100, Math.round((100 * bookAfter) / book.totalPages))} %)</span>
+                <div className="progress" style={{ height: 6 }}><div style={{ width: `${Math.min(100, (100 * bookAfter) / book.totalPages)}%` }} /></div>
+              </>
+            ) : null}
+          </div>
         )}
         <label className="field">Gedanken (optional)
           <textarea style={{ minHeight: 100 }} value={thoughts} onChange={(e) => setThoughts(e.target.value)} />
@@ -337,6 +390,14 @@ function StoryLogForm({ book, log, initialDate, onClose }: { book: Book; log?: R
       </div>
     </Sheet>
   )
+}
+
+/** The stories of a collection, loaded on demand (for the expandable list in the book list). */
+function StoryList({ book, onLogStory }: { book: Book; onLogStory?: (story: string) => void }) {
+  const logs = useLiveQuery(() => db.readingLogs.where('bookId').equals(book.id!).toArray(), [book.id]) ?? []
+  const stories = storiesOf(logs)
+  if (!stories.length) return <div className="tiny muted">Noch keine Erzählung eingetragen.</div>
+  return <div className="stack" style={{ gap: 8 }}>{stories.map((x) => <StoryRow key={x.title} s={x} onLog={onLogStory && (() => onLogStory(x.title))} />)}</div>
 }
 
 /** Entry point from a "Lesen" activity/to-do: pick the book, then log the progress. */
@@ -385,8 +446,11 @@ function useReadingStats() {
   }) ?? { pages: new Map<number, number>(), stories: new Map<number, number>() }
 }
 
-function BookItem({ b, pages, stories = 0, deleteMode, onLog }: { b: Book; pages: number; stories?: number; deleteMode?: boolean; onLog?: () => void }) {
+function BookItem({ b, pages, stories = 0, deleteMode, onLog, onLogStory }: {
+  b: Book; pages: number; stories?: number; deleteMode?: boolean; onLog?: () => void; onLogStory?: (story: string) => void
+}) {
   const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
   const click = async () => {
     if (!deleteMode) return navigate(`/lesen/${b.id}`)
     if (!confirmDelete(b.title)) return
@@ -408,9 +472,14 @@ function BookItem({ b, pages, stories = 0, deleteMode, onLog }: { b: Book; pages
         </div>
         {b.status === 'finished' && b.rating && <Stars value={b.rating} size={16} />}
         {b.isCollection && stories > 0 && !deleteMode && (
-          <button className="chip" style={{ marginTop: 6 }} onClick={(e) => { e.stopPropagation(); navigate(`/lesen/${b.id}/erzaehlungen`) }}>
-            📖 {stories} Erzählung{stories === 1 ? '' : 'en'} →
+          <button className="chip" style={{ marginTop: 6 }} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>
+            📖 {stories} Erzählung{stories === 1 ? '' : 'en'} {open ? '▴' : '▾'}
           </button>
+        )}
+        {open && (
+          <div style={{ marginTop: 10 }} onClick={(e) => e.stopPropagation()}>
+            <StoryList book={b} onLogStory={onLogStory} />
+          </div>
         )}
       </div>
       {onLog && !deleteMode && (
@@ -423,7 +492,7 @@ function BookItem({ b, pages, stories = 0, deleteMode, onLog }: { b: Book; pages
 export function BooksPage() {
   const [adding, setAdding] = useState(false)
   const [deleteMode, setDeleteMode] = useState(false)
-  const [logging, setLogging] = useState<Book>()
+  const [logging, setLogging] = useState<{ book: Book; story?: string }>()
   const books = useLiveQuery(() => db.books.toArray()) ?? []
   const stats = useReadingStats()
   const reading = books.filter((b) => b.status === 'reading').sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
@@ -436,13 +505,13 @@ export function BooksPage() {
       <DeleteHint active={deleteMode} />
       <Link to="/lesen/gelesen" className="btn ghost small" style={{ marginBottom: 12 }}>Gelesene Bücher ({doneCount}) →</Link>
       <div className="section-title">Lese ich gerade</div>
-      <div className="list">{reading.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} deleteMode={deleteMode} onLog={() => setLogging(b)} />)}</div>
+      <div className="list">{reading.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} deleteMode={deleteMode} onLog={() => setLogging({ book: b })} onLogStory={(story) => setLogging({ book: b, story })} />)}</div>
       {!reading.length && <div className="small muted">Gerade kein Buch in Arbeit.</div>}
       <div className="section-title">Wunschliste</div>
       <div className="list">{planned.map((b) => <BookItem key={b.id} b={b} pages={stats.pages.get(b.id!) ?? 0} stories={stats.stories.get(b.id!) ?? 0} deleteMode={deleteMode} />)}</div>
       {!planned.length && <div className="small muted">Noch nichts auf der Wunschliste.</div>}
       {adding && <BookForm onClose={() => setAdding(false)} />}
-      {logging && <ReadingLogForm book={logging} onClose={() => setLogging(undefined)} />}
+      {logging && <ReadingLogForm book={logging.book} initialStory={logging.story} onClose={() => setLogging(undefined)} />}
     </div>
   )
 }
@@ -464,7 +533,7 @@ export function BookDetail() {
   const { id } = useParams()
   const bookId = Number(id)
   const [editing, setEditing] = useState(false)
-  const [logForm, setLogForm] = useState<ReadingLog | 'new'>()
+  const [logForm, setLogForm] = useState<ReadingLog | 'new' | { story: string }>()
   const [finishing, setFinishing] = useState(false)
   const [rating, setRating] = useState<number>()
   const [finishPages, setFinishPages] = useState<number>()
@@ -538,7 +607,9 @@ export function BookDetail() {
             {stories.length > 0 && <Link to={`/lesen/${bookId}/erzaehlungen`} className="chip" style={{ textTransform: 'none', letterSpacing: 'normal' }}>Alle ansehen →</Link>}
           </div>
           {stories.length ? (
-            <div className="chips">{stories.map((x) => <span key={x.title} className={`chip ${x.done ? 'on' : ''}`}>{x.done ? '✓ ' : ''}{x.title}</span>)}</div>
+            <div className="card stack" style={{ gap: 10 }}>
+              {stories.map((x) => <StoryRow key={x.title} s={x} onLog={book.status !== 'finished' ? () => setLogForm({ story: x.title }) : undefined} />)}
+            </div>
           ) : <div className="small muted">Noch keine Erzählung eingetragen.</div>}
         </>
       )}
@@ -552,7 +623,7 @@ export function BookDetail() {
           <div key={l.id} className="item" role="button" onClick={() => setLogForm(l)} style={{ alignItems: 'flex-start' }}>
             <div className="grow">
               <div className="meta num">
-                {fmtShort(l.date)}{l.story ? ` · ${l.story}${l.storyDone ? ' ✓' : ''}` : ''}{l.isRemainder ? ' · Rest bis Buchende' : ''}{l.pages ? ` · ${l.pages} Seiten` : ''}
+                {fmtShort(l.date)}{l.story ? ` · ${l.story}${l.storyDone ? ' ✓' : ''}` : ''}{l.story && l.position == null && !l.pages ? ` · begonnen${l.storyStart != null ? ` (S. ${l.storyStart}–${l.storyEnd ?? '?'})` : ''}` : ''}{l.isRemainder ? ' · Rest bis Buchende' : ''}{l.pages ? ` · ${l.pages} Seiten` : ''}
                 {l.percent != null ? ` · bis ${l.percent} %` : l.position != null ? ` · bis Seite ${l.position}` : ''}
               </div>
               {l.thoughts && <div className="pre">{l.thoughts}</div>}
@@ -563,7 +634,11 @@ export function BookDetail() {
       {!sorted.length && <div className="small muted">Noch keine Einträge. Trage täglich gelesene Seiten und Gedanken ein.</div>}
 
       {editing && <BookForm book={book} onClose={() => setEditing(false)} />}
-      {logForm && <ReadingLogForm book={book} log={logForm === 'new' ? undefined : logForm} onClose={() => setLogForm(undefined)} />}
+      {logForm && (
+        <ReadingLogForm book={book} onClose={() => setLogForm(undefined)}
+          log={logForm !== 'new' && 'id' in logForm ? logForm : undefined}
+          initialStory={logForm !== 'new' && 'story' in logForm && !('id' in logForm) ? logForm.story : undefined} />
+      )}
       {finishing && (
         <Sheet title="Buch beendet 🎉" onClose={() => setFinishing(false)}>
           <p className="small muted" style={{ marginTop: 0 }}>
@@ -599,16 +674,13 @@ export function BookStories() {
       <TopBar title={book ? `Erzählungen: ${book.title}` : 'Erzählungen'} />
       <div className="list">
         {stories.map((x) => {
-          const length = x.start != null && x.end != null ? x.end - x.start + 1 : undefined
-          const range = x.start != null ? `S. ${x.start}–${x.end ?? '?'}${length ? ` (${length} S.)` : ''}` : ''
-          const progress = !x.done && x.reached != null ? `bis S. ${x.reached}` : ''
           const dates = x.firstDate === x.lastDate ? fmtShort(x.firstDate) : `${fmtShort(x.firstDate)} – ${fmtShort(x.lastDate)}`
           return (
             <div key={x.title} className="item" style={{ alignItems: 'flex-start' }}>
               <span className="stripe" style={{ background: x.done ? 'var(--mood-5)' : 'var(--magenta)' }} />
               <div className="grow">
-                <div className="title">{x.title}{x.done ? ' ✓' : ''}</div>
-                <div className="meta num">{[x.done ? 'gelesen' : 'angefangen', dates, range, progress, `${x.pages} Seiten gelesen`].filter(Boolean).join(' · ')}</div>
+                <StoryRow s={x} />
+                <div className="tiny muted num" style={{ marginTop: 4 }}>{[x.done ? 'gelesen' : 'angefangen', dates].join(' · ')}</div>
                 {x.logs.filter((l) => l.thoughts).map((l) => (
                   <div key={l.id} className="small pre" style={{ marginTop: 6 }}><span className="muted num">{fmtShort(l.date)}:</span> {l.thoughts}</div>
                 ))}
