@@ -32,6 +32,8 @@ export const DEFAULT_DAY_SHEET: Record<DaySheetField, boolean> = {
 export const SETTING_DAY_SHEET = 'daySheet'
 /** Tags that decide which uploaded image gets picked for a new month. */
 export const SETTING_IMAGE_TAGS = 'imageTags'
+/** Month (yyyy-MM) whose report was last opened from the start page. */
+export const SETTING_REPORT_SEEN = 'reportSeen'
 
 export function useSetting<T>(key: string, fallback: T): T {
   const row = useLiveQuery(() => db.settings.get(key), [key])

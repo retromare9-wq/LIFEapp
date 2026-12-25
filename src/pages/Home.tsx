@@ -4,6 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Activity, type Todo } from '../db'
 import { fmtDayMonth, fmtLong, fmtWeekdayShort, shiftKey, todayKey } from '../lib/date'
 import { computeRewards } from '../lib/rewards'
+import { periodOf } from '../lib/statistics'
+import { SETTING_REPORT_SEEN, saveSetting, useSetting } from '../lib/settings'
 import { DONE_GREEN } from '../lib/colors'
 import { KIND_MARK, doneMark, coversDay, doneStyle, timeOnDay, todoColor } from '../lib/todo'
 import { useSwipe } from '../components/ui'
@@ -44,6 +46,11 @@ export default function Home() {
   const days = [0, 1, 2].map((i) => shiftKey(today, offset + i))
   const swipe = useSwipe(() => setOffset((o) => o - 3), () => setOffset((o) => o + 3))
   const score = useLiveQuery(computeRewards)
+  // In the first week of a month, point to last month's report until it has been opened.
+  const seenReport = useSetting<string | undefined>(SETTING_REPORT_SEEN, undefined)
+  const lastMonth = periodOf('month', shiftKey(today.slice(0, 8) + '01', -1))
+  const reportMonth = Number(today.slice(8)) <= 7 && seenReport !== lastMonth.start.slice(0, 7)
+    ? { key: lastMonth.start.slice(0, 7), start: lastMonth.start, label: lastMonth.label } : undefined
 
   const columns = useLiveQuery(async () => {
     const [todos, activities] = await Promise.all([
@@ -98,7 +105,13 @@ export default function Home() {
           <button key={q.type} className={`btn ${text.trim() ? 'primary' : ''}`} onClick={() => quick(q)}>{q.label}</button>
         ))}
         <button className="btn" disabled title="Folgt später">Finanzen</button>
+        <Link to="/statistik" className="btn">Statistik</Link>
       </div>
+      {reportMonth && (
+        <Link to={`/statistik?kind=month&date=${reportMonth.start}`} className="report-banner" onClick={() => saveSetting(SETTING_REPORT_SEEN, reportMonth.key)}>
+          📊 Dein <strong>Monatsbericht {reportMonth.label}</strong> ist fertig →
+        </Link>
+      )}
 
       <Link to="/kalender" className="date-banner">
         <span className="num">{fmtLong(today)}</span>
