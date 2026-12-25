@@ -399,4 +399,4 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .mood-dot { display: inline-grid; place-items: center; color: #000; font-weight: 800; line-height: 1; }
 
 /* ---------- stories in a collection ---------- */
-.story-row { padding: 2px 0; }
+.story-row { display: flex; align-items: center; gap: 12px; }
